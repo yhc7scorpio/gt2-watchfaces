@@ -1,0 +1,163 @@
+{
+  "name": "FLAP 翻页牌",
+  "package": "com.workbuddy.watch.flap-board",
+  "versionName": "1.0.6",
+  "versionCode": 7,
+  "minPlatformVersion": 1070,
+  "appCategory": [
+    "other"
+  ],
+  "deviceTypeList": [
+    "watch-square"
+  ],
+  "config": {
+    "designWidth": 432
+  },
+  "icon": "/assets/preview.png",
+  "permissions": [
+    {
+      "name": "watch.permission.READ_HEALTH_DATA"
+    }
+  ],
+  "router": {
+    "entry": "watchface",
+    "pages": {
+      "watchface": {
+        "component": "index"
+      }
+    },
+    "watchfaces": {
+      "watchface": {
+        "component": "index",
+        "edit": "",
+        "id": 900000003,
+        "name": "FLAP 翻页牌",
+        "nameEn": "FlapBoard",
+        "features": [
+          {
+            "name": "system.watchface"
+          },
+          {
+            "name": "system.timer"
+          },
+          {
+            "name": "system.event"
+          },
+          {
+            "name": "system.rotation"
+          },
+          {
+            "name": "system.screen"
+          },
+          {
+            "name": "system.configuration"
+          },
+          {
+            "name": "system.battery"
+          },
+          {
+            "name": "system.property"
+          },
+          {
+            "name": "system.am"
+          },
+          {
+            "name": "system.storage"
+          },
+          {
+            "name": "system.sensor"
+          },
+          {
+            "name": "system.tracker"
+          },
+          {
+            "name": "system.device"
+          },
+          {
+            "name": "system.package"
+          },
+          {
+            "name": "system.router"
+          },
+          {
+            "name": "service.health"
+          },
+          {
+            "name": "blueos.health.health"
+          },
+          {
+            "name": "blueos.hardware.battery"
+          }
+        ],
+        "hpw": 0,
+        "previewImage": [
+          "/assets/preview.png"
+        ],
+        "params": {
+          "hpw": 0,
+          "aodHz": 1,
+          "powerLevel": "1",
+          "previewImage": [
+            "/assets/preview.png"
+          ]
+        }
+      }
+    }
+  },
+  "features": [
+    {
+      "name": "system.watchface"
+    },
+    {
+      "name": "system.timer"
+    },
+    {
+      "name": "system.event"
+    },
+    {
+      "name": "system.rotation"
+    },
+    {
+      "name": "system.screen"
+    },
+    {
+      "name": "system.configuration"
+    },
+    {
+      "name": "system.battery"
+    },
+    {
+      "name": "system.property"
+    },
+    {
+      "name": "system.am"
+    },
+    {
+      "name": "system.storage"
+    },
+    {
+      "name": "system.sensor"
+    },
+    {
+      "name": "system.tracker"
+    },
+    {
+      "name": "system.device"
+    },
+    {
+      "name": "system.package"
+    },
+    {
+      "name": "system.router"
+    },
+    {
+      "name": "service.health"
+    },
+    {
+      "name": "blueos.health.health"
+    },
+    {
+      "name": "blueos.hardware.battery"
+    }
+  ]
+}

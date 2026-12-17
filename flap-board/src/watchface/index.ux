@@ -1,0 +1,145 @@
+<template>
+  <div class="root">
+    <text class="date">{{dateText}}</text>
+    <text class="batt">电量 {{battery}}%</text>
+
+    <div class="boards">
+      <div class="card card0"><text class="digit">{{d0}}</text><div class="split"></div><div class="hinge-l"></div><div class="hinge-r"></div></div>
+      <div class="card card1"><text class="digit">{{d1}}</text><div class="split"></div><div class="hinge-l"></div><div class="hinge-r"></div></div>
+      <div class="card card2"><text class="digit">{{d2}}</text><div class="split"></div><div class="hinge-l"></div><div class="hinge-r"></div></div>
+      <div class="card card3"><text class="digit">{{d3}}</text><div class="split"></div><div class="hinge-l"></div><div class="hinge-r"></div></div>
+    </div>
+
+    <div class="mini mini-l">
+      <text class="mini-lb">步数</text>
+      <text class="mini-val">{{stepsText}}</text>
+      <text class="mini-unit">步</text>
+    </div>
+    <div class="mini mini-r">
+      <text class="mini-lb">心率</text>
+      <text class="mini-val">{{hr}}</text>
+      <text class="mini-unit">BPM</text>
+    </div>
+
+    <text class="tag">FLAP BOARD</text>
+    <text class="tagsub">每分钟翻一次牌</text>
+  </div>
+</template>
+
+<script>
+import health from '@blueos.health.health'
+import battery from '@blueos.hardware.battery'
+function pad2(n) { return n < 10 ? '0' + n : '' + n }
+function fmt(n) { const s = '' + Math.max(0, Math.round(n)); return s.replace(/\B(?=(\d{3})+(?!\d))/g, ',') }
+
+export default {
+  data() {
+    return {
+      dateText: '', battery: '--', stepsText: '--', hr: '--',
+      d0: '0', d1: '9', d2: '4', d3: '1', lastKey: ''
+    }
+  },
+  onInit() { this.refreshTime(); this.syncBattery(); this.syncHealth() },
+  onShow() {
+    this.refreshTime(); this.syncBattery(); this.syncHealth()
+    const self = this
+    this.clock = setInterval(function () { self.refreshTime(); self.syncBattery() }, 1000)
+    this.minuteTick = setInterval(function () { self.syncHealth() }, 60000)
+    if (!this.hrSub) {
+      this.hrSub = true
+      try {
+        health.subscribeSample({
+          dataType: health.DATA_TYPES.HEART_RATE,
+          callback: function (res) { if (res && typeof res.value === 'number') self.hr = res.value },
+          fail: function () {}
+        })
+      } catch (e) {}
+    }
+  },
+  onHide() { this.stopTimers() },
+  onDestroy() { this.stopTimers(); try { health.unsubscribeSample({ dataType: health.DATA_TYPES.HEART_RATE }) } catch (e) {} },
+  stopTimers() {
+    if (this.clock) { clearInterval(this.clock); this.clock = null }
+    if (this.minuteTick) { clearInterval(this.minuteTick); this.minuteTick = null }
+  },
+  refreshTime() {
+    const now = new Date()
+    const hh = pad2(now.getHours()), mm = pad2(now.getMinutes())
+    const week = ['周日','周一','周二','周三','周四','周五','周六'][now.getDay()]
+    this.dateText = (now.getMonth()+1) + '.' + now.getDate() + ' ' + week
+    const key = hh + mm
+    if (key === this.lastKey) return
+    this.lastKey = key
+    this.d0 = key.charAt(0); this.d1 = key.charAt(1); this.d2 = key.charAt(2); this.d3 = key.charAt(3)
+  },
+  syncBattery() {
+    const self = this
+    const read = function (mod) {
+      if (!mod) return false
+      let ok = false
+      try {
+        const st = mod.getStatusSync()
+        const lv = st ? (typeof st.level === 'number' ? st.level : parseFloat(st.level)) : NaN
+        if (!isNaN(lv) && lv >= 0 && lv <= 1) { self.battery = Math.round(lv * 100); ok = true }
+        else if (!isNaN(lv) && lv > 1 && lv <= 100) { self.battery = Math.round(lv); ok = true }
+      } catch (e) {}
+      if (!ok) {
+        try {
+          mod.getStatus({
+            success: function (data) {
+              const lv = data ? (typeof data.level === 'number' ? data.level : parseFloat(data.level)) : NaN
+              if (!isNaN(lv) && lv >= 0 && lv <= 1) self.battery = Math.round(lv * 100)
+              else if (!isNaN(lv) && lv > 1 && lv <= 100) self.battery = Math.round(lv)
+              else if (data && typeof data.percent === 'number') self.battery = Math.round(data.percent)
+            },
+            fail: function (data, code) { if (self.battery === '--') self.battery = 'E' + code }
+          })
+        } catch (e) {}
+      }
+      return ok
+    }
+    let ok = read(battery)
+    if (!ok) {
+      try { if (!this._balt) this._balt = require('@system.battery') } catch (e) { this._balt = null }
+      ok = read(this._balt)
+    }
+  },
+  syncHealth() {
+    const self = this
+    health.getTodayStatistic({
+      dataType: health.DATA_TYPES.STEP_COUNT, statisticType: health.STATISTIC_TYPES.SUM,
+      success: function (res) { self.stepsText = fmt((res && res.value) || 0) },
+      fail: function () {}
+    })
+    health.getRecentSamples({
+      dataTypes: [health.DATA_TYPES.HEART_RATE],
+      success: function (res) { if (res && res[0] && res[0].data && typeof res[0].data.value === 'number') self.hr = res[0].data.value },
+      fail: function (data, code) { self.hr = 'E' + code }
+    })
+  }
+}
+</script>
+
+<style>
+.root { width: 432px; height: 514px; background-color: #0b0b0e; flex-direction: column; align-items: center; }
+.date { position: absolute; left: 30px; top: 32px; width: 200px; height: 30px; font-size: 21px; color: #9696a0; }
+.batt { position: absolute; left: 252px; top: 33px; width: 150px; height: 28px; text-align: right; font-size: 19px; color: #6c6c78; }
+.boards { position: absolute; left: 0px; top: 92px; width: 432px; height: 172px; }
+.card { position: absolute; top: 0px; width: 86px; height: 172px; border-radius: 12px; background-color: #1d1d22; border-width: 1px; border-color: #303038; }
+.card0 { left: 27px; }
+.card1 { left: 123px; }
+.card2 { left: 223px; }
+.card3 { left: 319px; }
+.digit { position: absolute; left: 0px; top: 14px; width: 86px; height: 146px; text-align: center; font-size: 112px; font-weight: bold; color: #f4f0e6; }
+.split { position: absolute; left: 2px; top: 85px; width: 82px; height: 2px; background-color: #0a0a0c; }
+.hinge-l { position: absolute; left: 0px; top: 80px; width: 4px; height: 12px; background-color: #07070a; }
+.hinge-r { position: absolute; left: 82px; top: 80px; width: 4px; height: 12px; background-color: #07070a; }
+.mini { position: absolute; top: 302px; width: 176px; height: 92px; border-radius: 12px; background-color: #1a1a1f; border-width: 1px; border-color: #2e2e36; }
+.mini-l { left: 26px; }
+.mini-r { left: 230px; }
+.mini-lb { position: absolute; left: 18px; top: 14px; font-size: 18px; color: #9696a0; }
+.mini-val { position: absolute; left: 18px; top: 38px; font-size: 44px; font-weight: bold; color: #f2efe6; }
+.mini-unit { position: absolute; right: 18px; top: 56px; font-size: 17px; color: #787884; }
+.tag { position: absolute; left: 0px; top: 440px; width: 432px; height: 30px; text-align: center; font-size: 22px; font-weight: bold; color: #60606c; }
+.tagsub { position: absolute; left: 0px; top: 472px; width: 432px; height: 26px; text-align: center; font-size: 18px; color: #50505c; }
+</style>
