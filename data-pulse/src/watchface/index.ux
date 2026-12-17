@@ -21,12 +21,17 @@
 
     <text class="sync">SYNC {{hh}}:{{mm}}:{{ss}}</text>
     <text class="ver">V1.0</text>
+    <div class="aod" show="{{screenStatus === 'aod'}}">
+      <text class="aod-time">{{hh}}:{{mm}}</text>
+      <text class="aod-date">{{subText}}</text>
+    </div>
   </div>
 </template>
 
 <script>
 import health from '@blueos.health.health'
 import battery from '@blueos.hardware.battery'
+import event from '@system.event'
 
 const STEP_GOAL = 8000
 const KCAL_GOAL = 500
@@ -43,6 +48,7 @@ function fillPx(v, goal) {
 export default {
   data() {
     return {
+      screenStatus: 'on',
       hh: '--', mm: '--', ss: '--', subText: '', hr: '--', battery: '--',
       stepsText: '--', stepGoalText: fmt(STEP_GOAL), stepFillPx: 0,
       kcalText: '--', kcalGoalText: '' + KCAL_GOAL, kcalFillPx: 0
@@ -52,8 +58,10 @@ export default {
   onShow() {
     this.refreshTime(); this.syncBattery(); this.syncHealth()
     const self = this
-    this.clock = setInterval(function () { self.refreshTime(); self.syncBattery() }, 1000)
-    this.minuteTick = setInterval(function () { self.syncHealth() }, 60000)
+    this.startTimers()
+    this.screenStatus = 'on'
+    if (!this._evSub) { this._evSub = true; this.subScreenEvents() }
+
     if (!this.hrSub) {
       this.hrSub = true
       try {
@@ -66,7 +74,37 @@ export default {
     }
   },
   onHide() { this.stopTimers() },
-  onDestroy() { this.stopTimers(); try { health.unsubscribeSample({ dataType: health.DATA_TYPES.HEART_RATE }) } catch (e) {} },
+  onDestroy() { this.stopTimers(); this.unsubscribeEvents(); try { health.unsubscribeSample({ dataType: health.DATA_TYPES.HEART_RATE }) } catch (e) {} },
+  startTimers() {
+    const self = this
+    this.clock = setInterval(function () { self.refreshTime(); self.syncBattery() }, 1000)
+    this.minuteTick = setInterval(function () { self.syncHealth() }, 60000)
+  },
+  onScreenAod() { this.enterAod() },
+  onScreenOn() { this.exitAod() },
+  onScreenOff() { this.screenStatus = 'off'; this.stopTimers() },
+  enterAod() { this.screenStatus = 'aod'; this.stopTimers() },
+  exitAod() { this.screenStatus = 'on'; this.refreshTime(); this.startTimers() },
+  subScreenEvents() {
+    const self = this
+    const sub = function (name, cb) {
+      try {
+        const id = event.subscribe({ eventName: name, callback: cb })
+        if (id !== undefined && id !== null) {
+          if (!self._evs) self._evs = []
+          self._evs.push(id)
+        }
+      } catch (e) {}
+    }
+    sub('usual.event.SCREEN_AOD', function () { self.enterAod() })
+    sub('usual.event.SCREEN_ON', function () { self.exitAod() })
+    sub('usual.event.SCREEN_OFF', function () { self.onScreenOff() })
+    sub('usual.event.TIME_TICK', function () { if (self.screenStatus === 'on') self.refreshTime() })
+  },
+  unsubscribeEvents() {
+    try { if (this._evs) this._evs.forEach(function (id) { event.unsubscribe({ id: id }) }) } catch (e) {}
+    this._evs = null; this._evSub = false
+  },
   stopTimers() {
     if (this.clock) { clearInterval(this.clock); this.clock = null }
     if (this.minuteTick) { clearInterval(this.minuteTick); this.minuteTick = null }
@@ -111,11 +149,25 @@ export default {
   },
   syncHealth() {
     const self = this
+    const applySteps = function (v) {
+      const n = Math.max(0, Number(v) || 0)
+      if (n > (self._stepsSeen === undefined ? -1 : self._stepsSeen)) {
+        self._stepsSeen = n
+        self.stepsText = fmt(n)
+        self.stepFillPx = fillPx(n, STEP_GOAL)
+      }
+    }
     health.getTodayStatistic({
       dataType: health.DATA_TYPES.STEP_COUNT, statisticType: health.STATISTIC_TYPES.SUM,
-      success: function (res) { const v = Math.max(0, Number(res && res.value) || 0); self.stepsText = fmt(v); self.stepFillPx = fillPx(v, STEP_GOAL) },
+      success: function (res) { applySteps(res && res.value) },
       fail: function () {}
     })
+    try {
+      if (!this._sysHealth) this._sysHealth = require('@service.health')
+      this._sysHealth.getTodaySteps({
+        success: function (data) { applySteps(data && data.steps) }, fail: function () {}
+      })
+    } catch (e) {}
     health.getTodayStatistic({
       dataType: health.DATA_TYPES.CALORIES, statisticType: health.STATISTIC_TYPES.SUM,
       success: function (res) { const v = Math.max(0, Number(res && res.value) || 0); self.kcalText = fmt(v); self.kcalFillPx = fillPx(v, KCAL_GOAL) },
@@ -157,4 +209,10 @@ export default {
 .fill2 { background-color: #ffc83d; }
 .sync { position: absolute; left: 28px; top: 473px; font-size: 15px; color: #4a665e; }
 .ver { position: absolute; left: 330px; top: 473px; width: 74px; text-align: right; font-size: 15px; color: #4a665e; }
+.aod {
+  position: absolute; left: 0px; top: 0px; width: 432px; height: 514px;
+  background-color: #000000; align-items: center; justify-content: center;
+}
+.aod-time { font-size: 92px; font-weight: bold; color: #6f6f6f; text-align: center; }
+.aod-date { margin-top: 12px; font-size: 22px; color: #4a4a4a; text-align: center; }
 </style>

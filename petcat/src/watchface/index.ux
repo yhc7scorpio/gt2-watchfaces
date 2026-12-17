@@ -17,12 +17,17 @@
       <div class="{{tiers[3].active ? 'pill-on' : 'pill'}}"><text class="{{tiers[3].active ? 'pt-on' : 'pt'}}">球猫</text></div>
     </div>
     <text class="foot">心率 {{hr}}  ·  电量 {{battery}}%</text>
+    <div class="aod" show="{{screenStatus === 'aod'}}">
+      <text class="aod-time">{{hh}}:{{mm}}</text>
+      <text class="aod-date">{{dateText}}</text>
+    </div>
   </div>
 </template>
 
 <script>
 import health from '@blueos.health.health'
 import battery from '@blueos.hardware.battery'
+import event from '@system.event'
 
 const TIERS = ['幼猫', '圆猫', '胖猫', '球猫']
 const THRESHOLDS = [2000, 6000, 10000]
@@ -32,6 +37,7 @@ function fmt(n) { const s = '' + Math.max(0, Math.round(n)); return s.replace(/\
 export default {
   data() {
     return {
+      screenStatus: 'on',
       hh: '--', mm: '--', dateText: '', hr: '--', battery: '--',
       tier: 0, tierName: '幼猫', stepTier: 0, manualTier: null, lastSteps: 0, weightText: '1.5', subText: '走一走，喂一顿',
       tiers: [{active:true},{active:false},{active:false},{active:false}]
@@ -41,8 +47,10 @@ export default {
   onShow() {
     this.refreshTime(); this.syncBattery(); this.syncSteps(); this.syncHeartRate()
     const self = this
-    this.clock = setInterval(function () { self.refreshTime(); self.syncBattery() }, 1000)
-    this.minuteTick = setInterval(function () { self.syncSteps(); self.syncHeartRate() }, 60000)
+    this.startTimers()
+    this.screenStatus = 'on'
+    if (!this._evSub) { this._evSub = true; this.subScreenEvents() }
+
     if (!this.hrSub) {
       this.hrSub = true
       try {
@@ -65,8 +73,39 @@ export default {
   onHide() { this.stopTimers() },
   onDestroy() {
     this.stopTimers()
+    this.unsubscribeEvents()
     try { health.unsubscribeTodayStatistic({ dataType: health.DATA_TYPES.STEP_COUNT }) } catch (e) {}
     try { health.unsubscribeSample({ dataType: health.DATA_TYPES.HEART_RATE }) } catch (e) {}
+  },
+  startTimers() {
+    const self = this
+    this.clock = setInterval(function () { self.refreshTime(); self.syncBattery() }, 1000)
+    this.minuteTick = setInterval(function () { self.syncSteps(); self.syncHeartRate() }, 60000)
+  },
+  onScreenAod() { this.enterAod() },
+  onScreenOn() { this.exitAod() },
+  onScreenOff() { this.screenStatus = 'off'; this.stopTimers() },
+  enterAod() { this.screenStatus = 'aod'; this.stopTimers() },
+  exitAod() { this.screenStatus = 'on'; this.refreshTime(); this.startTimers() },
+  subScreenEvents() {
+    const self = this
+    const sub = function (name, cb) {
+      try {
+        const id = event.subscribe({ eventName: name, callback: cb })
+        if (id !== undefined && id !== null) {
+          if (!self._evs) self._evs = []
+          self._evs.push(id)
+        }
+      } catch (e) {}
+    }
+    sub('usual.event.SCREEN_AOD', function () { self.enterAod() })
+    sub('usual.event.SCREEN_ON', function () { self.exitAod() })
+    sub('usual.event.SCREEN_OFF', function () { self.onScreenOff() })
+    sub('usual.event.TIME_TICK', function () { if (self.screenStatus === 'on') self.refreshTime() })
+  },
+  unsubscribeEvents() {
+    try { if (this._evs) this._evs.forEach(function (id) { event.unsubscribe({ id: id }) }) } catch (e) {}
+    this._evs = null; this._evSub = false
   },
   stopTimers() {
     if (this.clock) { clearInterval(this.clock); this.clock = null }
@@ -112,10 +151,23 @@ export default {
   },
   syncSteps() {
     const self = this
+    const apply = function (v) {
+      const n = Math.max(0, Number(v) || 0)
+      if (n > (self._stepsSeen === undefined ? -1 : self._stepsSeen)) {
+        self._stepsSeen = n
+        self.applySteps(n)
+      }
+    }
     health.getTodayStatistic({
       dataType: health.DATA_TYPES.STEP_COUNT, statisticType: health.STATISTIC_TYPES.SUM,
-      success: function (res) { self.applySteps(res && res.value) }, fail: function () {}
+      success: function (res) { apply(res && res.value) }, fail: function () {}
     })
+    try {
+      if (!this._sysHealth) this._sysHealth = require('@service.health')
+      this._sysHealth.getTodaySteps({
+        success: function (data) { apply(data && data.steps) }, fail: function () {}
+      })
+    } catch (e) {}
   },
   syncHeartRate() {
     const self = this
@@ -190,4 +242,10 @@ export default {
   position: absolute; left: 0px; top: 474px; width: 432px; height: 26px;
   text-align: center; font-size: 17px; color: #b3a8dd;
 }
+.aod {
+  position: absolute; left: 0px; top: 0px; width: 432px; height: 514px;
+  background-color: #000000; align-items: center; justify-content: center;
+}
+.aod-time { font-size: 92px; font-weight: bold; color: #6f6f6f; text-align: center; }
+.aod-date { margin-top: 12px; font-size: 22px; color: #4a4a4a; text-align: center; }
 </style>

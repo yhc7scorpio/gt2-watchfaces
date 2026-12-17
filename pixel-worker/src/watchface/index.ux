@@ -15,18 +15,24 @@
     <text class="status">咖啡余量 {{battery}}%  ·  步数 {{stepsText}}</text>
     <text class="mood">{{moodText}}</text>
     <text class="hint">{{hintText}}</text>
+    <div class="aod" show="{{screenStatus === 'aod'}}">
+      <text class="aod-time">{{hh}}:{{mm}}</text>
+      <text class="aod-date">{{dateText}}</text>
+    </div>
   </div>
 </template>
 
 <script>
 import health from '@blueos.health.health'
 import battery from '@blueos.hardware.battery'
+import event from '@system.event'
 function pad2(n) { return n < 10 ? '0' + n : '' + n }
 function fmt(n) { const s = '' + Math.max(0, Math.round(n)); return s.replace(/\B(?=(\d{3})+(?!\d))/g, ',') }
 
 export default {
   data() {
     return {
+      screenStatus: 'on',
       hh: '--', mm: '--', dateText: '', battery: '--', stepsText: '--',
       sceneIndex: 3, moodText: '还能再干三小时', hintText: '点一下屏幕 · 喂口咖啡',
       boost: false
@@ -35,12 +41,43 @@ export default {
   onInit() { this.refreshTime(); this.syncBattery(); this.syncSteps() },
   onShow() {
     this.refreshTime(); this.syncBattery(); this.syncSteps()
+    this.startTimers()
+    this.screenStatus = 'on'
+    if (!this._evSub) { this._evSub = true; this.subScreenEvents() }
+
+  },
+  onHide() { this.stopTimers() },
+  onDestroy() { this.stopTimers(); this.unsubscribeEvents(); if (this.boostTimer) { clearTimeout(this.boostTimer); this.boostTimer = null } },
+  startTimers() {
     const self = this
     this.clock = setInterval(function () { self.refreshTime(); self.syncBattery() }, 1000)
     this.minuteTick = setInterval(function () { self.syncSteps() }, 60000)
   },
-  onHide() { this.stopTimers() },
-  onDestroy() { this.stopTimers(); if (this.boostTimer) { clearTimeout(this.boostTimer); this.boostTimer = null } },
+  onScreenAod() { this.enterAod() },
+  onScreenOn() { this.exitAod() },
+  onScreenOff() { this.screenStatus = 'off'; this.stopTimers() },
+  enterAod() { this.screenStatus = 'aod'; this.stopTimers() },
+  exitAod() { this.screenStatus = 'on'; this.refreshTime(); this.startTimers() },
+  subScreenEvents() {
+    const self = this
+    const sub = function (name, cb) {
+      try {
+        const id = event.subscribe({ eventName: name, callback: cb })
+        if (id !== undefined && id !== null) {
+          if (!self._evs) self._evs = []
+          self._evs.push(id)
+        }
+      } catch (e) {}
+    }
+    sub('usual.event.SCREEN_AOD', function () { self.enterAod() })
+    sub('usual.event.SCREEN_ON', function () { self.exitAod() })
+    sub('usual.event.SCREEN_OFF', function () { self.onScreenOff() })
+    sub('usual.event.TIME_TICK', function () { if (self.screenStatus === 'on') self.refreshTime() })
+  },
+  unsubscribeEvents() {
+    try { if (this._evs) this._evs.forEach(function (id) { event.unsubscribe({ id: id }) }) } catch (e) {}
+    this._evs = null; this._evSub = false
+  },
   stopTimers() {
     if (this.clock) { clearInterval(this.clock); this.clock = null }
     if (this.minuteTick) { clearInterval(this.minuteTick); this.minuteTick = null }
@@ -86,11 +123,24 @@ export default {
   setBattery(v) { if (v !== this.battery) { this.battery = v; this.updateView() } },
   syncSteps() {
     const self = this
+    const apply = function (v) {
+      const n = Math.max(0, Number(v) || 0)
+      if (n > (self._stepsSeen === undefined ? -1 : self._stepsSeen)) {
+        self._stepsSeen = n
+        self.stepsText = fmt(n)
+      }
+    }
     health.getTodayStatistic({
       dataType: health.DATA_TYPES.STEP_COUNT, statisticType: health.STATISTIC_TYPES.SUM,
-      success: function (res) { self.stepsText = fmt((res && res.value) || 0) },
+      success: function (res) { apply(res && res.value) },
       fail: function () {}
     })
+    try {
+      if (!this._sysHealth) this._sysHealth = require('@service.health')
+      this._sysHealth.getTodaySteps({
+        success: function (data) { apply(data && data.steps) }, fail: function () {}
+      })
+    } catch (e) {}
   },
   updateView() {
     if (typeof this.battery !== 'number') return
@@ -131,4 +181,10 @@ export default {
 .status { position: absolute; left: 0px; top: 392px; width: 432px; height: 28px; text-align: center; font-size: 19px; color: #9fb4d8; }
 .mood { position: absolute; left: 0px; top: 422px; width: 432px; height: 38px; text-align: center; font-size: 27px; font-weight: bold; color: #ffd166; }
 .hint { position: absolute; left: 0px; top: 468px; width: 432px; height: 26px; text-align: center; font-size: 17px; color: #56689a; }
+.aod {
+  position: absolute; left: 0px; top: 0px; width: 432px; height: 514px;
+  background-color: #000000; align-items: center; justify-content: center;
+}
+.aod-time { font-size: 92px; font-weight: bold; color: #6f6f6f; text-align: center; }
+.aod-date { margin-top: 12px; font-size: 22px; color: #4a4a4a; text-align: center; }
 </style>

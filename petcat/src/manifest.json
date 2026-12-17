@@ -1,8 +1,8 @@
 {
   "name": "宠物猫",
   "package": "com.workbuddy.watch.petcat",
-  "versionName": "1.0.6",
-  "versionCode": 7,
+  "versionName": "1.0.0",
+  "versionCode": 1,
   "minPlatformVersion": 1070,
   "appCategory": [
     "other"
